@@ -1,0 +1,15 @@
+services:
+  docuchat:
+    build: .
+    image: docuchat:local
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - docuchat-data:/data
+    restart: unless-stopped
+
+volumes:
+  docuchat-data:

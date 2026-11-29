@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DocuChat — ask your documents</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --muted:#667085; --line:#e4e7ec; --accent:#2f6fed; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width:760px; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 24px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:16px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  input[type=text] { flex:1; min-width:200px; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font:inherit; }
+  button { padding:10px 16px; border:0; border-radius:8px; background:var(--accent); color:#fff; font:inherit; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  .docs { margin-top:10px; color:var(--muted); font-size:13px; }
+  .answer { white-space:pre-wrap; }
+  .src { border-top:1px solid var(--line); padding-top:8px; margin-top:8px; font-size:13px; color:var(--muted); }
+  .src b { color:var(--ink); }
+  .err { color:#b42318; }
+</style>
+</head>
+<body>
+<main>
+  <h1>DocuChat</h1>
+  <p class="sub">Upload PDFs or text files, then ask questions. Answers cite the passages they come from.</p>
+
+  <section class="card">
+    <div class="row">
+      <input id="file" type="file" accept=".pdf,.txt,.md">
+      <button id="upload">Upload</button>
+    </div>
+    <div id="docs" class="docs"></div>
+  </section>
+
+  <section class="card">
+    <form id="ask" class="row">
+      <input id="q" type="text" placeholder="Ask a question about your documents…" autocomplete="off">
+      <button id="askBtn">Ask</button>
+    </form>
+  </section>
+
+  <section id="result"></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+
+async function refreshDocs() {
+  const r = await fetch('/documents');
+  const docs = await r.json();
+  const names = Object.keys(docs);
+  $('docs').textContent = names.length
+    ? 'Indexed: ' + names.map(n => `${n} (${docs[n]} chunks)`).join(', ')
+    : 'No documents yet.';
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+$('upload').onclick = async () => {
+  const f = $('file').files[0];
+  if (!f) return;
+  $('upload').disabled = true;
+  const body = new FormData(); body.append('file', f);
+  const r = await fetch('/documents', { method: 'POST', body });
+  $('upload').disabled = false;
+  if (!r.ok) { const e = await r.json(); $('docs').textContent = 'Error: ' + e.detail; return; }
+  $('file').value = '';
+  refreshDocs();
+};
+
+$('ask').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const question = $('q').value.trim();
+  if (!question) return;
+  $('askBtn').disabled = true;
+  const out = $('result'); out.replaceChildren(el('div', 'card', 'Thinking…'));
+  const r = await fetch('/ask', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ question }) });
+  $('askBtn').disabled = false;
+  const data = await r.json();
+  const card = el('div', 'card');
+  if (!r.ok) { card.append(el('div', 'err', data.detail || 'Request failed')); out.replaceChildren(card); return; }
+  card.append(el('div', 'answer', data.answer));
+  for (const s of data.sources) {
+    const src = el('div', 'src');
+    src.append(el('b', '', `[${s.n}] ${s.document}${s.page ? ', p.' + s.page : ''} `), document.createTextNode(`(score ${s.score}) — ${s.excerpt}…`));
+    card.append(src);
+  }
+  out.replaceChildren(card);
+};
+
+refreshDocs();
+</script>
+</body>
+</html>

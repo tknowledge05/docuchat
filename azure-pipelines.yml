@@ -1,0 +1,57 @@
+# Same pipeline for Azure DevOps: lint + test, then build and push the image
+# to Azure Container Registry. Create a Docker registry service connection
+# named "acr-connection" and set the ACR_NAME pipeline variable.
+
+trigger:
+  branches:
+    include: [main]
+
+pr:
+  branches:
+    include: [main]
+
+variables:
+  imageRepository: docuchat
+  pythonVersion: "3.12"
+
+stages:
+  - stage: Test
+    jobs:
+      - job: LintAndTest
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: $(pythonVersion)
+          - script: pip install uv && uv sync --frozen
+            displayName: Install
+          - script: |
+              uv run ruff check .
+              uv run ruff format --check .
+            displayName: Lint
+          - script: uv run pytest -q --junitxml=test-results.xml
+            displayName: Test
+          - task: PublishTestResults@2
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFiles: test-results.xml
+
+  - stage: Build
+    dependsOn: Test
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - job: Docker
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - task: Docker@2
+            displayName: Build and push to ACR
+            inputs:
+              command: buildAndPush
+              containerRegistry: acr-connection
+              repository: $(imageRepository)
+              dockerfile: Dockerfile
+              tags: |
+                $(Build.BuildId)
+                latest
